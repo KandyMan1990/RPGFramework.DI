@@ -463,8 +463,10 @@ namespace RPGFramework.DI
         {
             bool unbound = UnbindContract(typeof(TInterface));
 
+            IDisposable disposable = instance as IDisposable;
+
             // Ownership of the instance goes back to the caller, so it comes off the disposal list.
-            if (instance is IDisposable disposable)
+            if (disposable != null)
             {
                 int index = IndexOfDisposable(disposable);
 
@@ -746,9 +748,10 @@ namespace RPGFramework.DI
                                      {
                                          // From this container, whichever the resolve started from: a global singleton built
                                          // from a scene's bindings would keep that scene's objects after they are disposed.
-                                         object instance = CreateInstance(tConcrete, this);
+                                         object      instance   = CreateInstance(tConcrete, this);
+                                         IDisposable disposable = instance as IDisposable;
 
-                                         if (instance is IDisposable disposable)
+                                         if (disposable != null)
                                          {
                                              m_Disposables.Add(disposable);
                                          }
@@ -786,7 +789,9 @@ namespace RPGFramework.DI
                 return;
             }
 
-            if (instance is IDisposable disposable && IndexOfDisposable(disposable) < 0)
+            IDisposable disposable = instance as IDisposable;
+
+            if (disposable != null && IndexOfDisposable(disposable) < 0)
             {
                 m_Disposables.Add(disposable);
             }
@@ -1339,7 +1344,10 @@ namespace RPGFramework.DI
                 throw new ArgumentNullException(nameof(instance));
             }
 
-            if (instance is Object unityObj && unityObj == null)
+            Object unityObj = instance as Object;
+
+            // A destroyed Unity object keeps its reference; only Unity's equality calls it null.
+            if (!ReferenceEquals(unityObj, null) && unityObj == null)
             {
                 return;
             }
@@ -1361,30 +1369,33 @@ namespace RPGFramework.DI
                     continue;
                 }
 
-                switch (entry.Member)
+                FieldInfo    field    = entry.Member as FieldInfo;
+                PropertyInfo property = entry.Member as PropertyInfo;
+                MethodInfo   method   = entry.Member as MethodInfo;
+
+                if (field != null)
                 {
-                    case FieldInfo field:
-                        // No delegate path: a field has no setter method to bind one to.
-                        field.SetValue(instance, ResolveInternal(entry.Dependencies[0], context, field));
-                        break;
-                    case PropertyInfo property:
-                        object value = ResolveInternal(entry.Dependencies[0], context, property);
+                    // No delegate path: a field has no setter method to bind one to.
+                    field.SetValue(instance, ResolveInternal(entry.Dependencies[0], context, field));
+                }
+                else if (property != null)
+                {
+                    object value = ResolveInternal(entry.Dependencies[0], context, property);
 
-                        if (entry.Setter != null)
-                        {
-                            entry.Setter(instance, value);
-                        }
-                        else
-                        {
-                            property.SetValue(instance, value);
-                        }
+                    if (entry.Setter != null)
+                    {
+                        entry.Setter(instance, value);
+                    }
+                    else
+                    {
+                        property.SetValue(instance, value);
+                    }
+                }
+                else if (method != null)
+                {
+                    object[] args = ResolveArguments(method, entry.Dependencies, entry.OptionalDependencies, context);
 
-                        break;
-                    case MethodInfo method:
-                        object[] args = ResolveArguments(method, entry.Dependencies, entry.OptionalDependencies, context);
-
-                        method.Invoke(instance, args);
-                        break;
+                    method.Invoke(instance, args);
                 }
             }
         }
