@@ -24,7 +24,12 @@ Requires Unity 6000.7 or newer, and depends on nothing else.
 
 ## Installation
 
-Install through the Package Manager from the repository's latest release tag.
+Add this line to the `dependencies` in your project's `Packages/manifest.json`, or add its URL with the Package
+Manager's **Install package from git URL**:
+
+```json
+"com.rpgframework.di": "https://github.com/KandyMan1990/RPGFramework.DI.git#v7.0.1"
+```
 
 ---
 
