@@ -1,9 +1,11 @@
-﻿using System;
+﻿#if UNITY_EDITOR
+using System;
 
 namespace RPGFramework.DI
 {
     /// <summary>
-    /// Thrown when no binding exists for a contract in a container or any of its fallbacks.
+    /// Thrown in the editor when no binding exists for a contract in a container or any of its fallbacks; a player
+    /// returns null instead.
     /// </summary>
     /// <remarks>
     /// Distinct from every other resolution failure, so a caller can tell a missing binding from a fault inside a
@@ -21,3 +23,4 @@ namespace RPGFramework.DI
         }
     }
 }
+#endif

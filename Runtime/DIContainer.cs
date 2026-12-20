@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+#if UNITY_EDITOR
 using System.Text;
+#endif
 using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -207,8 +209,8 @@ namespace RPGFramework.DI
     public interface IDIResolver
     {
         /// <summary>
-        /// The contract's instance, built with its dependencies. Throws <see cref="DIBindingNotFoundException" /> when it is
-        /// bound nowhere, and lists the chain when dependencies loop.
+        /// The contract's instance, built with its dependencies. In the editor, throws <c>DIBindingNotFoundException</c>
+        /// when it is bound nowhere, and lists the chain when dependencies loop; a player returns null.
         /// </summary>
         T Resolve<T>();
 
@@ -257,12 +259,16 @@ namespace RPGFramework.DI
         private readonly List<SingletonLazy>                                          m_NonLazy;
 
         private IDIContainer m_Fallback;
+#if UNITY_EDITOR
         private bool         m_Disposed;
+#endif
 
         // Made only when a bound type has an [InjectOptional] constructor parameter, which few do.
         private Dictionary<Type, bool[]> m_ConstructorOptionalCache;
 
+#if UNITY_EDITOR
         private static readonly Stack<Type> m_ConstructionStack = new Stack<Type>(8);
+#endif
         private static readonly MethodInfo  m_CreateTypedSetter = typeof(DIContainer).GetMethod(nameof(CreateTypedSetter), BindingFlags.NonPublic | BindingFlags.Static);
 
         public DIContainer()
@@ -274,7 +280,9 @@ namespace RPGFramework.DI
             m_InjectCache            = new Dictionary<Type, InjectInfo>();
             m_Disposables            = new List<IDisposable>();
             m_NonLazy                = new List<SingletonLazy>();
+#if UNITY_EDITOR
             m_Disposed               = false;
+#endif
 
             // Found first in the container a resolve starts from: a singleton gets the container it is bound in, as it is
             // built from there, and a transient the container that asked.
@@ -285,6 +293,7 @@ namespace RPGFramework.DI
 
         void IDIContainer.SetFallback(IDIContainer fallback)
         {
+#if UNITY_EDITOR
             for (IDIContainer current = fallback; current != null; current = current.Fallback)
             {
                 if (ReferenceEquals(current, this))
@@ -303,10 +312,12 @@ namespace RPGFramework.DI
             {
                 ThrowIfBoundInFallbacks(fallback, type);
             }
+#endif
 
             m_Fallback = fallback;
         }
 
+#if UNITY_EDITOR
         private static void ThrowIfBoundInFallbacks(IDIContainer fallback, Type type)
         {
             if (IsBoundInFallbacks(fallback, type))
@@ -314,6 +325,7 @@ namespace RPGFramework.DI
                 throw new InvalidOperationException($"{nameof(DIContainer)}::{nameof(IDIContainer.SetFallback)} [{type}] is bound in this container and in the requested fallback. Set the fallback before binding, then bind it locally to override the fallback's");
             }
         }
+#endif
 
         void IDIContainer.BuildNonLazy()
         {
@@ -516,10 +528,12 @@ namespace RPGFramework.DI
 
         T IDIResolver.InstantiatePrefabAndInject<T>(T prefab, Transform parent)
         {
+#if UNITY_EDITOR
             if (prefab == null)
             {
                 throw new ArgumentNullException(nameof(prefab));
             }
+#endif
 
             T instance = Object.Instantiate(prefab, parent);
 
@@ -571,9 +585,12 @@ namespace RPGFramework.DI
             m_PrefabBindings.Clear();
             m_InjectCache.Clear();
             m_Fallback = null;
+#if UNITY_EDITOR
             m_Disposed = true;
+#endif
         }
 
+#if UNITY_EDITOR
         private static Exception BuildCircularDependencyException(Type repeating)
         {
             return new InvalidOperationException($"{nameof(DIContainer)}::{nameof(BuildCircularDependencyException)} Circular dependency detected:\n{DescribeConstructionChain(repeating)}");
@@ -611,6 +628,7 @@ namespace RPGFramework.DI
                 throw new ObjectDisposedException(nameof(DIContainer), $"[{type}] was asked of a container that has been disposed, as a scene's is when the scene goes");
             }
         }
+#endif
 
         private object ResolveInternal(Type type, IDIContainer context, MemberInfo neededBy = null)
         {
@@ -633,9 +651,13 @@ namespace RPGFramework.DI
                 current = current.Fallback;
             }
 
+#if UNITY_EDITOR
             ThrowIfDisposed(type);
 
             throw new DIBindingNotFoundException(type, $"{nameof(DIContainer)}::{nameof(ResolveInternal)} No binding exists for type [{type}] in container or its fallbacks{DescribeWhatNeeded(type, neededBy)}");
+#else
+            return null;
+#endif
         }
 
         private object InstantiatePrefabInternal(Type type, ResolutionContext context, Transform parent)
@@ -652,9 +674,13 @@ namespace RPGFramework.DI
                 current = current.Fallback;
             }
 
+#if UNITY_EDITOR
             ThrowIfDisposed(type);
 
             throw new DIBindingNotFoundException(type, $"{nameof(DIContainer)}::{nameof(InstantiatePrefabInternal)} No binding exists for type [{type}] in container or its fallbacks");
+#else
+            return null;
+#endif
         }
 
         private bool HandleExistingBinding(Type type, BindPolicy bindPolicy, string context)
@@ -673,11 +699,18 @@ namespace RPGFramework.DI
             return true;
         }
 
-        // Whether a contract is to be bound, throwing where the policy refuses it; changes nothing. Bound already means
-        // here or in a fallback, as resolving would find it there: only a local bind overrides a fallback's.
+        // Whether a contract is to be bound, throwing in the editor where the policy refuses it; changes nothing. Bound
+        // already means here or in a fallback, as resolving would find it there: only a local bind overrides a fallback's.
+        // A player binds over what is there, as a refusal shows on the scene's first run in the editor.
         private bool CanBind(Type type, BindPolicy bindPolicy, string context)
         {
-            bool here   = m_Bindings.ContainsKey(type) || m_PrefabBindings.ContainsKey(type);
+            if (bindPolicy == BindPolicy.SkipIfExists)
+            {
+                return !IsBoundHere(type) && !IsBoundInFallbacks(m_Fallback, type);
+            }
+
+#if UNITY_EDITOR
+            bool here   = IsBoundHere(type);
             bool behind = IsBoundInFallbacks(m_Fallback, type);
 
             switch (bindPolicy)
@@ -693,26 +726,30 @@ namespace RPGFramework.DI
                         throw new ArgumentException($"{nameof(DIContainer)}::{context} [{type}] is bound in a container this falls back to. Bind it locally to override it here");
                     }
 
-                    return true;
-                case BindPolicy.SkipIfExists:
-                    return !here && !behind;
+                    break;
                 case BindPolicy.Overwrite:
                     if (behind)
                     {
                         throw new ArgumentException($"{nameof(DIContainer)}::{context} [{type}] is bound in a container this falls back to, which a forced bind does not replace. Bind it locally to override it here");
                     }
 
-                    return true;
-                case BindPolicy.Local:
+                    break;
+                default:
                     if (here)
                     {
                         throw new ArgumentException($"{nameof(DIContainer)}::{context} [{type}] has already been bound in this container");
                     }
 
-                    return true;
-                default:
-                    throw new ArgumentOutOfRangeException();
+                    break;
             }
+#endif
+
+            return true;
+        }
+
+        private bool IsBoundHere(Type type)
+        {
+            return m_Bindings.ContainsKey(type) || m_PrefabBindings.ContainsKey(type);
         }
 
         private static bool IsBoundInFallbacks(IDIContainer fallback, Type type)
@@ -872,10 +909,12 @@ namespace RPGFramework.DI
 
             Type[] typesToBind = GetSelfBindableContracts(tConcrete, includeConcrete);
 
+#if UNITY_EDITOR
             if (typesToBind.Length == 0)
             {
                 throw new InvalidOperationException($"{nameof(DIContainer)}::{nameof(BindInterfacesToSelfSingletonInternal)} Type [{tConcrete}] implements no bindable interfaces, so this call would bind nothing. Use {nameof(IDIContainer.BindInterfacesAndConcreteToSelfSingleton)} to bind the concrete type itself");
             }
+#endif
 
             // Every contract checked before any is bound, so a refusal leaves none bound.
             if (bindPolicy != BindPolicy.SkipIfExists)
@@ -911,10 +950,12 @@ namespace RPGFramework.DI
 
         private void BindPrefabInternal<TInterface, TConcrete>(TConcrete prefab, BindPolicy bindPolicy) where TConcrete : Component, TInterface
         {
+#if UNITY_EDITOR
             if (prefab == null)
             {
                 throw new ArgumentNullException(nameof(prefab));
             }
+#endif
 
             Type interfaceType = typeof(TInterface);
             Type concreteType  = typeof(TConcrete);
@@ -938,6 +979,7 @@ namespace RPGFramework.DI
 
         private object CreateInstance(Type concreteType, IDIContainer context)
         {
+#if UNITY_EDITOR
             if (m_ConstructionStack.Contains(concreteType))
             {
                 throw BuildCircularDependencyException(concreteType);
@@ -947,6 +989,7 @@ namespace RPGFramework.DI
 
             try
             {
+#endif
                 ConstructorInfo constructor = m_ConstructorCache[concreteType];
                 Type[]          parameters  = m_ConstructorParamsCache[concreteType];
 
@@ -960,11 +1003,13 @@ namespace RPGFramework.DI
                 InjectIntoInternal(instance, context);
 
                 return instance;
+#if UNITY_EDITOR
             }
             finally
             {
                 m_ConstructionStack.Pop();
             }
+#endif
         }
 
         private static ConstructorInfo FindBestConstructor(Type concreteType)
@@ -974,7 +1019,9 @@ namespace RPGFramework.DI
             ConstructorInfo[] constructors   = concreteType.GetConstructors(flags);
             ConstructorInfo   best           = null;
             int               bestParamCount = -1;
+#if UNITY_EDITOR
             bool              ambiguous      = false;
+#endif
 
             for (int i = 0; i < constructors.Length; i++)
             {
@@ -991,14 +1038,19 @@ namespace RPGFramework.DI
                 {
                     best           = constructor;
                     bestParamCount = count;
+#if UNITY_EDITOR
                     ambiguous      = false;
+#endif
                 }
+#if UNITY_EDITOR
                 else if (count == bestParamCount)
                 {
                     ambiguous = true;
                 }
+#endif
             }
 
+#if UNITY_EDITOR
             if (best == null)
             {
                 throw new InvalidOperationException($"{nameof(DIContainer)}::{nameof(FindBestConstructor)} Type [{concreteType}] has no usable constructors.");
@@ -1010,10 +1062,12 @@ namespace RPGFramework.DI
 
                 throw BuildAmbiguousConstructorException(concreteType, usable, bestParamCount);
             }
+#endif
 
             return best;
         }
 
+#if UNITY_EDITOR
         private static Exception BuildAmbiguousConstructorException(Type concreteType, ConstructorInfo[] constructors, int paramCount)
         {
             StringBuilder builder = new StringBuilder();
@@ -1050,6 +1104,7 @@ namespace RPGFramework.DI
 
             return exception;
         }
+#endif
 
         /// <summary>
         /// The arguments for a constructor or an injected method. An <c>[InjectOptional]</c> parameter whose own contract
@@ -1339,10 +1394,12 @@ namespace RPGFramework.DI
 
         private void InjectIntoInternal(object instance, IDIContainer context)
         {
+#if UNITY_EDITOR
             if (instance == null)
             {
                 throw new ArgumentNullException(nameof(instance));
             }
+#endif
 
             Object unityObj = instance as Object;
 

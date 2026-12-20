@@ -49,7 +49,7 @@ holds a place before a real container exists. It is not a resolver, and `AsNonLa
 
 A class can take `IDIResolver` as it would any dependency, as every `DIContainer` provides itself: a singleton gets the
 container it is bound in, and a transient the container the resolve started from. So binding `IDIResolver` yourself
-throws as already bound, and a global singleton's resolver stays the global container whichever scene is loaded.
+throws in the editor as already bound, and a global singleton's resolver stays the global container whichever scene is loaded.
 
 ### Binding
 
@@ -66,7 +66,7 @@ container.BindSingleton<ISaveService, SaveService>().AsNonLazy();         // mad
 installer has run and the fallback is set, so a singleton can depend on what is bound after it or in the fallback. In
 the editor, resolving from a container that still has one to build logs a warning.
 
-Binding a type that is already bound throws. Three other forms of every binding change that:
+Binding a type that is already bound throws in the editor. Three other forms of every binding change that:
 
 ```csharp
 container.BindSingletonIfNotRegistered<IConfig, DefaultConfig>();         // skipped if IConfig is already bound
@@ -77,10 +77,17 @@ container.BindSingletonLocally<IClock, PausedClock>();                    // ove
 **Already bound** means bound in this container or in any it falls back to, as resolving would find it there, so set a
 scene container's fallback before its installers run; set later, it refuses a fallback that binds what the container
 does. A default bound `IfNotRegistered` in a scene then stands aside for one the global container has, and a plain or
-forced binding of it throws. Overriding a global binding is said in so many words, with `Locally`: the scene resolves
+forced binding of it throws in the editor. Overriding a global binding is said in so many words, with `Locally`: the scene resolves
 its own, the global container keeps its binding, and unbinding the scene's brings the global one back.
 
 The forced form suits platform overrides: bind a default, then force the platform's own over it in the same container.
+
+**Every set-up mistake throws in the editor only**: binding twice, a fallback that loops or binds what the container
+does, a null prefab or instance, a class with no bindable interface or no single widest constructor, a missing binding,
+a circular dependency, and a disposed container. Each set-up runs whenever its scene loads, so a mistake shows on that
+scene's first run in the editor; a player does none of these checks, so it binds and builds without them — a later
+binding replaces an earlier one, and a missing one resolves as null. Enter every scene in the editor before a build,
+binding behind a platform's `#if` included.
 
 `Unbind<T>()` removes this container's binding, never a fallback's. `Unbind<T>(instance)` removes it and hands the instance back, so the container will no
 longer dispose it. `UnbindInterfacesToSelf<T>()` undoes either interfaces-to-self binding.
@@ -94,15 +101,16 @@ object  menu   = resolver.Resolve(menuType);
 resolver.InjectInto(someExistingObject);                                  // fill an object's [Inject] members
 ```
 
-A type with no binding throws `DIBindingNotFoundException`, whose `ContractType` names it and whose message says what
-needed it: the classes being built, outermost first, or the `[Inject]` member being filled. A circular dependency
-throws, listing the chain that loops.
+A type with no binding throws `DIBindingNotFoundException` in the editor, whose `ContractType` names it and whose
+message says what needed it: the classes being built, outermost first, or the `[Inject]` member being filled. The type
+exists only in the editor, so code catching it puts the catch behind `#if UNITY_EDITOR`. A circular dependency throws in
+the editor, listing the chain that loops.
 
 ### Constructors
 
 A bound class is built through the constructor with the most parameters, each resolved from the container; private and
-internal constructors count. Two constructors sharing the most parameters make the choice ambiguous, which throws when
-the class is bound. A constructor marked `[Obsolete]` is never chosen, which is a way to settle a tie.
+internal constructors count. Two constructors sharing the most parameters make the choice ambiguous, which throws in the editor
+when the class is bound. A constructor marked `[Obsolete]` is never chosen, which is a way to settle a tie.
 
 ### Fields, properties and methods
 
@@ -147,7 +155,7 @@ sceneContainer.SetFallback(globalContainer);
 ```
 
 A container that cannot resolve a type asks its fallback, and so on along the chain, so a scene's container sees its own
-bindings first and the global ones behind them. A fallback that leads back to the container throws, and so does one
+bindings first and the global ones behind them. A fallback that leads back to the container throws in the editor, and so does one
 binding a contract the container binds already: set the fallback first, so every bind sees what it holds.
 
 A singleton is built from the container it is bound in, and that container's fallbacks, whichever container it was
@@ -184,7 +192,7 @@ public class MyGlobalInstaller : GlobalInstallerBase
 
 `IDIContainer` is `IDisposable`. Disposing a container disposes, latest first, every singleton it built and every
 instance bound with `BindSingletonFromInstance` that implements `IDisposable`, then clears its bindings. Transients are
-not tracked: whoever resolved one owns it. Resolving from a disposed container throws `ObjectDisposedException`, so
+not tracked: whoever resolved one owns it. Resolving from a disposed container throws `ObjectDisposedException` in the editor, so
 something still holding a scene's container once the scene has gone is told that, not that a binding is missing.
 
 ```csharp
