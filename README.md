@@ -28,7 +28,7 @@ Add this line to the `dependencies` in your project's `Packages/manifest.json`, 
 Manager's **Install package from git URL**:
 
 ```json
-"com.rpgframework.di": "https://github.com/KandyMan1990/RPGFramework.DI.git#v7.0.1"
+"com.rpgframework.di": "https://github.com/KandyMan1990/RPGFramework.DI.git#v7.1.0"
 ```
 
 ---
