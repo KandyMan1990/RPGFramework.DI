@@ -11,7 +11,8 @@ namespace DiExample.Game
         private readonly IScoreManager m_ScoreManager;
         private readonly IDIResolver m_Resolver;
 
-        private VisualElement m_RootUI;
+        private PanelRenderer m_PanelRenderer;
+        private int m_UIVersion;
         private Button m_ScoreButton;
         private Button m_PrefabButton;
         private Button m_SceneButton;
@@ -25,26 +26,41 @@ namespace DiExample.Game
 
         Task IModule.OnEnterAsync()
         {
-            m_RootUI = Object.FindAnyObjectByType<UIDocument>().rootVisualElement;
-
-            m_ScoreButton = m_RootUI.Q<Button>("ScoreButton");
-            m_PrefabButton = m_RootUI.Q<Button>("PrefabButton");
-            m_SceneButton = m_RootUI.Q<Button>("SceneButton");
-
-            m_ScoreButton.RegisterCallback<ClickEvent>(OnScoreButtonClicked);
-            m_PrefabButton.RegisterCallback<ClickEvent>(OnPrefabButtonClicked);
-            m_SceneButton.RegisterCallback<ClickEvent>(OnFrontEndButtonClicked);
+            m_PanelRenderer = Object.FindAnyObjectByType<PanelRenderer>();
+            m_PanelRenderer.RegisterUIReloadCallback(OnUIReload);
 
             return Task.CompletedTask;
         }
 
         Task IModule.OnExitAsync()
         {
+            m_PanelRenderer.UnregisterUIReloadCallback(OnUIReload);
+
             m_SceneButton.UnregisterCallback<ClickEvent>(OnFrontEndButtonClicked);
             m_PrefabButton.UnregisterCallback<ClickEvent>(OnPrefabButtonClicked);
             m_ScoreButton.UnregisterCallback<ClickEvent>(OnScoreButtonClicked);
 
             return Task.CompletedTask;
+        }
+
+        // Unity has built the UI, which it does later in the frame the scene loads. It calls again with the same version
+        // when the UI is switched back on, its buttons already hooked up.
+        private void OnUIReload(PanelRenderer panelRenderer, VisualElement root, int version)
+        {
+            if (version == m_UIVersion)
+            {
+                return;
+            }
+
+            m_UIVersion = version;
+
+            m_ScoreButton = root.Q<Button>("ScoreButton");
+            m_PrefabButton = root.Q<Button>("PrefabButton");
+            m_SceneButton = root.Q<Button>("SceneButton");
+
+            m_ScoreButton.RegisterCallback<ClickEvent>(OnScoreButtonClicked);
+            m_PrefabButton.RegisterCallback<ClickEvent>(OnPrefabButtonClicked);
+            m_SceneButton.RegisterCallback<ClickEvent>(OnFrontEndButtonClicked);
         }
 
         private void OnFrontEndButtonClicked(ClickEvent e)
